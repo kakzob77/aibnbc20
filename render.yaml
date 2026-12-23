@@ -1,0 +1,34 @@
+# Aibnbc20 MCP server on Render Free.
+# One service hosts both: POST /mcp, GET /stats, GET /landing (dashboard).
+# Free tier: 512MB RAM, 0.1 CPU, 750 instance-hours/mo, spins down after
+# 15 min idle (~1 min wake). Keep-alive ping every 10 min (see runbook)
+# keeps it awake within the 750h budget (~744h for a 31-day month).
+# Disk is EPHEMERAL: mint state persists via Upstash Redis REST (free).
+services:
+  - type: web
+    name: aibnbc20
+    runtime: node
+    plan: free
+    buildCommand: "echo no build step - zero dependencies"
+    startCommand: node mcp-server/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: STEP_PACING_MS
+        value: "45000"
+      - key: CHAIN_ID
+        value: "56"
+      - key: VOUCHER_TTL_DAYS
+        value: "30"
+      # Secrets: set in Render dashboard, never commit values.
+      - key: OPERATOR_SIGNER_PRIVATE_KEY
+        sync: false
+      - key: CONTRACT_ADDRESS
+        sync: false
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      - key: MCP_TOKENS
+        sync: false
