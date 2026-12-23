@@ -175,3 +175,5 @@ forge test   # contract tests incl. voucher claim / double-claim / rotation
 npm start    # MCP server on :8787  (POST /mcp, GET /stats)
 # then open web/index.html in a browser
 ```
+
+<!-- live: https://aibnbc20.andrinovaldi77.workers.dev -->
