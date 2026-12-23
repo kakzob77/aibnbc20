@@ -1,0 +1,33 @@
+# Aibnbc20 on Cloudflare Workers — free tier, no card required.
+# Deploy options (see docs/DEPLOY_RUNBOOK.md §5):
+#   A) Dashboard Git integration: Workers & Pages -> Create -> Import repo
+#      kakzob77/aibnbc20, root directory "worker" (this file is picked up).
+#   B) CLI: cd worker && npx wrangler deploy
+# Before first deploy: create the KV namespace and paste its id below:
+#   npx wrangler kv namespace create AIBNBC_STATE
+#   (or dashboard: Workers & Pages -> KV -> Create namespace "aibnbc-state",
+#    then bind it to this Worker as AIBNBC_STATE)
+# Secrets (never commit values):
+#   npx wrangler secret put OPERATOR_SIGNER_PRIVATE_KEY
+#   npx wrangler secret put MCP_TOKENS        # optional allowlist
+#   (or dashboard: Worker -> Settings -> Variables and Secrets)
+
+name = "aibnbc20"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+# No nodejs_compat needed: worker.js + crypto.js use only Web APIs
+# (fetch, crypto.getRandomValues, TextEncoder, BigInt).
+
+[vars]
+STEP_PACING_MS = "45000"
+BASE_STEPS = "20"
+CHAIN_ID = "56"
+VOUCHER_TTL_DAYS = "30"
+RATE_LIMIT_PER_MIN = "120"
+# Set after contract deploy (plain var is fine, it is public):
+# CONTRACT_ADDRESS = "0x..."
+
+[[kv_namespaces]]
+binding = "AIBNBC_STATE"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+# preview_id = "REPLACE_WITH_PREVIEW_KV_NAMESPACE_ID"  # only for wrangler dev --remote previews

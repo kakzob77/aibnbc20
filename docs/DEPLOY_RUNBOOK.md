@@ -70,51 +70,57 @@ v0.8.28, optimization Yes/200, paste flattened source
 signer address padded. Verification is free and makes supply cap auditable —
 do it before announcing.
 
-## 5. Free hosting (compared Dec 2026)
+## 5. Free hosting (updated 2026-12-24: Render/HF blocked, Workers primary)
 
 | Host | Free tier | Sleep | State persistence | Verdict |
 |---|---|---|---|---|
-| **Render** ✅ chosen | 512MB, 0.1 CPU, 750 h/mo, `*.onrender.com` HTTPS | Spins down 15 min idle, ~1 min wake | Ephemeral disk → **Upstash Redis REST** (free) snapshot, implemented in server | Runs the Node server as-is; keep-alive ping fits 750h |
-| Cloudflare Workers | 100k req/day, 10ms CPU/req, KV/D1 free | No sleep | KV/D1 native | Best long-term, but needs server rewrite to Workers fetch handler; phase 2 |
+| **Cloudflare Workers** ✅ chosen | 100k req/day, KV free (100k reads + 1k writes/day), `*.workers.dev` HTTPS, **signup needs no card** | No sleep | Workers KV native (binding `AIBNBC_STATE`) | Server ported to fetch handler in `worker/`; truly $0 |
+| Render | 512MB, 0.1 CPU, 750 h/mo | Spins down 15 min idle | Ephemeral → Upstash snapshot | ❌ **Blocked 2026-12-24:** free deploy now demands card verification ($1 auth) — user has no card/modal. `render.yaml` kept as fallback only |
+| Hugging Face Spaces | Docker space | Sleeps when idle | Ephemeral | ❌ **Blocked 2026-12-24:** Docker Spaces require PRO. `Dockerfile` kept as fallback only |
 | Koyeb | 512MB free instance | Scale-to-zero 1h | Ephemeral | New signups forced to Pro $29/mo since Feb 2026 — dead for us |
 | Deno Deploy | 1M req/mo, KV free | — | Deno KV | Sunset announced Apr 2027 — don't start here |
-| Hugging Face Spaces | Docker space, 2 vCPU/16GB | Sleeps when idle | Ephemeral (paid persistent storage) | Works with our Dockerfile; slower wake, less MCP-friendly URL |
 | Railway | $5 trial / free credit | Sleeps 5–10 min | Ephemeral | Credit runs out; not permanent free |
 
-**Chosen stack ($0):** Render free web service (`render.yaml` in repo;
-serves `/mcp`, `/stats`, `/landing` dashboard on one HTTPS subdomain,
-e.g. `aibnbc20.onrender.com`) + Upstash Redis free (REST) for mint state +
-free keep-alive pinger (e.g. cron-job.org / UptimeRobot free) hitting
-`/health` every 10 min. 24/7 awake ≈ 744 h/mo < 750 h budget. Note: if the
-pinger fails and it sleeps, first request wakes in ~1 min and state is
-restored from Upstash — inscriptions/vouchers are not lost; pacing timers
-use wall-clock so no step can be farmed during sleep.
+**Chosen stack ($0, no card):** Cloudflare Workers free
+(`worker/worker.js` + `worker/crypto.js` pure-JS, no nodejs_compat;
+serves `/mcp`, `/stats`, `/health`, `/` + `/landing` dashboard on
+`aibnbc20.<account>.workers.dev`) + Workers KV free for mint state.
+No keep-alive pinger needed (Workers don't sleep). Dashboard HTML ships
+as generated `worker/dashboard.js` — regenerate after editing
+`web/index.html`: `node worker/build-dashboard.mjs`.
 
-Launch-rush honesty: Render free 0.1 CPU will queue under a real rush
-(the agentc-20 collapse lesson). Mitigations already in server: serialized
-mint_start, per-token rate limit, `retry_after_ms` instead of errors.
-Stagger epochs (playbook) and accept queueing; upgrade only if traction
-pays for it.
+Limits honesty: 100k req/day is plenty for a paced mint (45s/step ⇒ a
+full 30/day account ≈ 30×32 + overhead ≈ 1k req/day; ~100 active
+accounts/day fits). KV free writes 1k/day is the tighter bound: each
+mint_start/mint_step writes one state snapshot, so ≈1,000 mutating calls
+/day free — stagger epochs (playbook) and accept `retry_after_ms`
+queueing. KV is eventually consistent with no transactions: simultaneous
+mint_start in different regions can race the snapshot (see header note in
+`worker/worker.js`); contract hard cap + one-claim-per-id bound the
+damage, Durable Objects are the phase-2 fix if rush traffic is real.
 
-### Env vars on Render (dashboard → Environment)
-`OPERATOR_SIGNER_PRIVATE_KEY`, `CONTRACT_ADDRESS` (after deploy),
-`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `MCP_TOKENS`
-(until X OAuth), plus defaults already in `render.yaml`
-(`STEP_PACING_MS=45000`, `CHAIN_ID=56`, `VOUCHER_TTL_DAYS=30`).
-PORT is injected by Render; server reads it.
+### Env vars / secrets on Workers
+Plain vars in `worker/wrangler.toml` (`STEP_PACING_MS=45000`,
+`CHAIN_ID=56`, `VOUCHER_TTL_DAYS=30`, `CONTRACT_ADDRESS` after deploy).
+Secrets via dashboard (Worker → Settings → Variables and Secrets) or
+`wrangler secret put`: `OPERATOR_SIGNER_PRIVATE_KEY`, `MCP_TOKENS`
+(until X OAuth). Never commit secret values.
 
-### Deploy steps (prepared to one login tap)
-1. Sekertaris: push repo to GitHub (user's account) — or user uploads zip.
-2. **USER TAP:** render.com → Sign up with GitHub (OAuth) → New → Blueprint
-   → pick repo → Apply. Render reads `render.yaml`.
-3. **USER TAP:** upstash.com → Sign up (GitHub/Google OAuth) → Create Redis
-   (free) → copy REST URL + token.
-4. Sekertaris/user paste env vars in Render dashboard (signer key entered
-   directly there, never via chat).
-5. Verify: `https://aibnbc20.onrender.com/health`, `/stats`, `/landing`,
-   MCP `tools/list` via curl.
-6. Set keep-alive pinger on `/health` every 10 min.
-7. After contract deploy: set `CONTRACT_ADDRESS`, redeploy (auto), test
+### Deploy steps (prepared to signup taps; nothing deployed yet)
+1. Sekertaris: push repo (incl. `worker/`) to GitHub kakzob77/aibnbc20.
+2. **USER TAP:** cloudflare.com → Sign up (email/GitHub, **no card**) →
+   Workers & Pages.
+3. Create KV namespace `aibnbc-state` (dashboard: Workers & Pages → KV,
+   or `npx wrangler kv namespace create AIBNBC_STATE`); paste its id into
+   `worker/wrangler.toml` replacing `REPLACE_WITH_KV_NAMESPACE_ID`, push.
+4. Deploy — either dashboard Git integration (Workers & Pages → Create →
+   Import repository `kakzob77/aibnbc20`, root directory `worker`) or
+   CLI from `worker/`: `npx wrangler deploy`.
+5. Set secrets in dashboard (signer key entered directly there, never
+   via chat); bind KV as `AIBNBC_STATE` if dashboard didn't auto-bind.
+6. Verify: `https://aibnbc20.<account>.workers.dev/health`, `/stats`,
+   `/`, MCP `tools/list` via curl. Local pre-check: `node worker/test.mjs`.
+7. After contract deploy: set `CONTRACT_ADDRESS` var, redeploy, test
    one full mint → voucher → claim with a test wallet before announcing.
 
 ## 6. X account + launch post draft
@@ -151,15 +157,15 @@ Pin a thread: how-to screenshots, contract link, FAQ, "market not live".
       before signing (screenshot to Sekertaris if lower).
 - [ ] Send 0.0002 BNB to the deploy wallet address Sekertaris provides.
 - [ ] Create X project account (handle above) — phone/email verification.
-- [ ] OAuth login taps: GitHub (repo), Render (Blueprint apply), Upstash.
+- [ ] Signup taps: Cloudflare account (no card), KV namespace create, Worker deploy (Git import or wrangler).
 - [ ] Final go/no-go on deploy + launch post.
 
 **Sekertaris does:**
 - [ ] Generate operator signer keypair; hand user the address + offline
-      backup instructions (key itself goes straight into Render env).
+      backup instructions (key itself goes straight into Workers secrets).
 - [ ] Preflight: forge test + npm test green, dry-run deploy, gas check.
 - [ ] Deploy contract on user's go, verify on BscScan, record address.
-- [ ] Configure Render env + Upstash + keep-alive; end-to-end test mint
+- [ ] Configure Workers vars/secrets + KV binding; end-to-end test mint
       (own X/wallet) → voucher → claim → balance check before announcing.
 - [ ] Landing page contract address + MCP URL filled in; stats live.
 - [ ] Launch post + thread ready to paste; monitor server/stats at launch,
